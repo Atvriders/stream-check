@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Stream Check</title>
+<link rel="icon" href="data:,">
+<style>
+/* Layout: one narrow instrument column — run panel, live strip chart, verdict, detail rows, share box */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --fg:#151a21; --muted:#5b6473; --line:#dde2e9; --soft:#eef1f5;
+  --accent:#2563c9; --accent-fg:#ffffff; --good:#17803f; --warn:#a86a0f; --bad:#bf3a24; --cf:#7c5cc4;
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1116; --panel:#161b22; --fg:#e6eaf0; --muted:#97a1b0; --line:#2a313c; --soft:#1d232c;
+  --accent:#5f93f0; --accent-fg:#0b0f14; --good:#43c07a; --warn:#e2a744; --bad:#f06c56; --cf:#a98ae8; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--font);
+  padding-block:24px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:720px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:26px;line-height:1.15;margin:0;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
+p{margin:0}
+.sub{color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+label{font-size:13px;color:var(--muted);display:grid;gap:4px;flex:1 1 200px;min-width:0}
+input{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}
+button{font:inherit;font-weight:600;border-radius:8px;padding:11px 18px;border:1px solid var(--line);background:var(--soft);color:var(--fg);cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);min-width:160px}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps li{display:flex;gap:10px;align-items:baseline;font-size:14px;color:var(--muted)}
+.steps li .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none;transform:translateY(1px)}
+.steps li.run{color:var(--fg)} .steps li.run .dot{background:var(--accent)}
+.steps li.ok .dot{background:var(--good)} .steps li.err .dot{background:var(--bad)}
+.steps li .val{margin-left:auto;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--fg);white-space:nowrap}
+.live{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:34px;font-weight:600;letter-spacing:-.02em}
+.live small{font-size:14px;color:var(--muted);font-weight:500}
+.chartbox{overflow-x:auto}
+svg text{fill:var(--muted);font:11px var(--font)}
+.verdict{border-left:4px solid var(--muted);padding:12px 14px;background:var(--soft);border-radius:0 8px 8px 0;display:grid;gap:4px}
+.verdict.good{border-color:var(--good)} .verdict.warn{border-color:var(--warn)} .verdict.bad{border-color:var(--bad)}
+.verdict strong{font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{background:var(--soft);border-radius:8px;padding:10px 12px;display:grid;gap:2px;min-width:0}
+.tile .k{font-size:12px;color:var(--muted)} .tile .v{font-family:var(--mono);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.tile .n{font-size:12px;color:var(--muted)}
+.share textarea{width:100%;font:12px/1.4 var(--mono);color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical;min-height:70px}
+.note{font-size:13px;color:var(--muted)}
+.banner{background:var(--soft);border:1px dashed var(--line);border-radius:10px;padding:12px 14px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:6px">
+    <h1>Stream Check</h1>
+    <p class="sub" id="lede">Tests how well your internet reaches the media server, the same way a video player does. Takes about a minute.</p>
+  </header>
+
+  <section class="banner" id="viewing" hidden></section>
+
+  <section class="panel" id="runPanel">
+    <div class="row">
+      <label for="who">Your name (so they know whose results these are)
+        <input id="who" autocomplete="nickname" placeholder="e.g. Ruben" maxlength="40">
+      </label>
+      <button class="primary" id="go">Start test</button>
+    </div>
+    <p class="note" style="margin-top:10px">Run it on the same Wi-Fi as the TV you watch on. Uses roughly 50–400 MB of data. Nothing is sent anywhere except the test downloads; your results stay on this page until you share them.</p>
+  </section>
+
+  <section class="panel" id="progress" hidden>
+    <h2>Progress</h2>
+    <ul class="steps" id="steps"></ul>
+    <div style="margin-top:14px" class="live" id="live" aria-live="polite"></div>
+  </section>
+
+  <section class="panel" id="results" hidden>
+    <h2>Result</h2>
+    <div id="verdict" class="verdict"></div>
+    <div style="height:14px"></div>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Media server, one connection, each second</span><span><i style="background:var(--cf)"></i>Cloudflare test server (for comparison)</span></div>
+    <div class="chartbox"><svg id="chart" viewBox="0 0 680 230" width="100%" role="img" aria-label="Download speed each second"></svg></div>
+    <div class="grid" id="tiles" style="margin-top:12px"></div>
+  </section>
+
+  <section class="panel share" id="share" hidden>
+    <h2>Send these results</h2>
+    <p class="note" style="margin-bottom:10px">Copy this link and text it to whoever asked you to run the test. Opening it shows exactly what you see here.</p>
+    <textarea id="shareUrl" readonly aria-label="Results link"></textarea>
+    <div class="row" style="margin-top:10px"><button id="copy">Copy results link</button><span class="note" id="copied" role="status"></span></div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const params = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(kv => {
+    const i = kv.indexOf('='); return i < 0 ? [kv, ''] : [kv.slice(0, i), decodeURIComponent(kv.slice(i + 1))];
+  }));
+  const HOST = (params.t || '').replace(/[^a-z0-9.\-]/gi, '');
+  const MEDIA = (params.m || '').replace(/[^a-z0-9.\-]/gi, '');
+  const CF = 'speed.cloudflare.com';
+  const rnd = () => Math.random().toString(36).slice(2);
+  const med = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))]; };
+  const r1 = (x) => x == null ? null : Math.round(x * 10) / 10;
+  const fmtM = (x) => x == null ? '—' : (x >= 100 ? Math.round(x) : r1(x)) + ' Mbps';
+
+  // ---------- steps UI ----------
+  const STEPS = [
+    ['where', 'Find your route'],
+    ['ping', 'Response time'],
+    ['srv', 'Media server download (up to 40 s)'],
+    ['cf', 'Cloudflare download (10 s)'],
+    ['up', 'Upload'],
+  ];
+  function drawSteps() {
+    $('steps').innerHTML = STEPS.map(([k, t]) => `<li id="s-${k}"><span class="dot"></span><span>${t}</span><span class="val" id="v-${k}"></span></li>`).join('');
+  }
+  function step(k, state, val) {
+    const li = $('s-' + k); if (!li) return;
+    li.className = state; if (val != null) $('v-' + k).textContent = val;
+  }
+
+  // ---------- measurements ----------
+  async function timed(url, opts) {
+    const t = performance.now(); const r = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {}));
+    await r.arrayBuffer(); return { ms: performance.now() - t, r };
+  }
+  async function pings(urlFn, n, opts) {
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      try { const { ms } = await timed(urlFn(), opts); if (i) out.push(ms); } catch (e) { out.push(NaN); }
+    }
+    const ok = out.filter(x => !isNaN(x));
+    return { med: ok.length ? Math.round(med(ok)) : null, p90: ok.length ? Math.round(pct(ok, 90)) : null, fails: out.length - ok.length };
+  }
+
+  // One connection, back-to-back requests, reading the body as it arrives (what a video player does).
+  async function download(urlFn, seconds, capBytes, onRate) {
+    const t0 = performance.now(), stopAt = t0 + seconds * 1000;
+    let bytes = 0, last = t0, maxGap = 0, aborted = false, err = null;
+    const marks = [];
+    const ctrl = new AbortController();
+    let dog = setInterval(() => { if (performance.now() - last > 15000) { err = 'stalled for 15 s'; ctrl.abort(); } }, 1000);
+    let shownAt = t0, shownBytes = 0;
+    try {
+      while (performance.now() < stopAt && bytes < capBytes && !err) {
+        const res = await fetch(urlFn(), { cache: 'no-store', signal: ctrl.signal });
+        if (!res.ok && res.status !== 206) { err = 'HTTP ' + res.status; break; }
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          const now = performance.now();
+          if (done) break;
+          bytes += value.length; maxGap = Math.max(maxGap, now - last); last = now;
+          marks.push([now - t0, bytes]);
+          if (now - shownAt >= 500) { onRate && onRate((bytes - shownBytes) * 8 / (now - shownAt) / 1000); shownAt = now; shownBytes = bytes; }
+          if (now >= stopAt || bytes >= capBytes) { aborted = true; ctrl.abort(); break; }
+        }
+      }
+    } catch (e) { if (!aborted && !err) err = e.name === 'AbortError' ? 'stopped' : (e.message || e.name); }
+    clearInterval(dog);
+    const dur = Math.max((last - t0) / 1000, 0.001);
+    // per-second Mbps
+    const per = []; let bi = 0, prevBytes = 0;
+    const secs = Math.floor(dur);
+    for (let s = 1; s <= secs; s++) {
+      while (bi < marks.length && marks[bi][0] <= s * 1000) bi++;
+      const b = bi ? marks[bi - 1][1] : 0; per.push(r1((b - prevBytes) * 8 / 1e6)); prevBytes = b;
+    }
+    return { mbps: r1(bytes * 8 / dur / 1e6), mb: Math.round(bytes / 1e6), per, gap: r1(maxGap / 1000), err };
+  }
+
+  async function upload(url, seconds) {
+    const blob = new Uint8Array(4 * 1024 * 1024); let sent = 0; const t0 = performance.now();
+    while (performance.now() - t0 < seconds * 1000) {
+      const r = await fetch(url(), { method: 'POST', body: blob, cache: 'no-store', headers: { 'Content-Type': 'text/plain' } });
+      await r.arrayBuffer(); sent += blob.length;
+    }
+    return r1(sent * 8 / ((performance.now() - t0) / 1000) / 1e6);
+  }
+
+  function browserName() {
+    const u = navigator.userAgent; const m = u.match(/(Edg|OPR|Chrome|Firefox|Version)\/(\d+)/);
+    const os = /Windows/.test(u) ? 'Windows' : /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iOS' : /Mac OS/.test(u) ? 'macOS' : /CrOS/.test(u) ? 'ChromeOS' : /Linux/.test(u) ? 'Linux' : 'other';
+    const b = m ? ({ Edg: 'Edge', OPR: 'Opera', Version: 'Safari' }[m[1]] || m[1]) + ' ' + m[2] : 'browser';
+    return b + ' / ' + os;
+  }
+
+  // ---------- run ----------
+  async function run() {
+    $('go').disabled = true; $('progress').hidden = false; $('results').hidden = true; $('share').hidden = true; drawSteps();
+    const R = { v: 1, who: ($('who').value || '').trim().slice(0, 40), at: new Date().toISOString(), br: browserName() };
+    const live = (x) => { $('live').innerHTML = x == null ? '' : `${x >= 100 ? Math.round(x) : x.toFixed(1)} <small>Mbps right now</small>`; };
+
+    step('where', 'run');
+    try {
+      const tr = await (await fetch(`https://${HOST}/cdn-cgi/trace?${rnd()}`, { cache: 'no-store' })).text();
+      const d = Object.fromEntries(tr.trim().split('\n').map(l => l.split('=')));
+      R.colo = d.colo; R.loc = d.loc; R.http = d.http;
+    } catch (e) { R.colo = 'error'; }
+    step('where', R.colo === 'error' ? 'err' : 'ok', `via Cloudflare ${R.colo || '?'} · ${R.loc || '?'}`);
+
+    step('ping', 'run');
+    R.pSrv = await pings(() => `https://${HOST}/downloading?${rnd()}`, 10, { method: 'HEAD' });
+    if (MEDIA) R.pMed = await pings(() => `https://${MEDIA}/System/Ping?${rnd()}`, 6);
+    R.pCf = await pings(() => `https://${CF}/__down?bytes=0&${rnd()}`, 6);
+    step('ping', 'ok', `${R.pSrv.med ?? '—'} ms server · ${R.pCf.med ?? '—'} ms Cloudflare`);
+
+    step('srv', 'run');
+    R.srv = await download(() => `https://${HOST}/downloading?${rnd()}`, 40, 350e6, live);
+    step('srv', R.srv.err ? 'err' : 'ok', fmtM(R.srv.mbps) + (R.srv.err ? ' (' + R.srv.err + ')' : ''));
+
+    step('cf', 'run');
+    R.cf = await download(() => `https://${CF}/__down?bytes=25000000&${rnd()}`, 10, 120e6, live);
+    step('cf', R.cf.err ? 'err' : 'ok', fmtM(R.cf.mbps));
+
+    step('up', 'run'); live(null);
+    try { R.up = await upload(() => `https://${HOST}/upload?${rnd()}`, 6); step('up', 'ok', fmtM(R.up)); } catch (e) { R.up = null; step('up', 'err', 'failed'); }
+    $('live').textContent = '';
+    show(R, false);
+    $('go').disabled = false; $('go').textContent = 'Run again';
+  }
+
+  // ---------- results ----------
+  function analyse(R) {
+    const per = (R.srv && R.srv.per || []).slice(2);           // skip ramp-up
+    const sorted = [...per].sort((a, b) => a - b);
+    const low = sorted.length ? sorted[Math.floor(sorted.length * 0.1)] : 0;
+    const m = med(per) || 0;
+    const dips = per.filter(x => x < m * 0.5).length;
+    const zero = per.filter(x => x < 0.5).length;
+    const raw = Math.max(0, low * 0.7);
+    const safe = raw >= 10 ? Math.floor(raw) : Math.floor(raw * 10) / 10;
+    return { low, m, dips, zero, safe };
+  }
+  function verdictText(R, a) {
+    const cf = R.cf && R.cf.mbps, srv = R.srv && R.srv.mbps;
+    let cls = 'good', head, body;
+    if (a.safe >= 25) head = 'Smooth even for 4K';
+    else if (a.safe >= 10) head = 'Smooth for 1080p';
+    else if (a.safe >= 5) { cls = 'warn'; head = 'OK for 720p, 1080p may stutter'; }
+    else if (a.safe >= 2) { cls = 'bad'; head = 'Only low quality will play smoothly'; }
+    else { cls = 'bad'; head = 'Too slow or unstable for video right now'; }
+    body = a.safe >= 80 ? 'Any quality setting works, including full-quality 4K.' : `Set the player's quality to about ${a.safe} Mbps or lower to avoid buffering.`;
+    if (R.srv && R.srv.err) { cls = 'bad'; body += ` The download ${R.srv.err}.`; }
+    if (a.zero) body += ` The connection froze completely for ${a.zero} second${a.zero > 1 ? 's' : ''}.`;
+    else if (a.dips) body += ` Speed dropped below half its normal level ${a.dips} time${a.dips > 1 ? 's' : ''}.`;
+    if (cf && srv) {
+      if (cf > srv * 2.5 && srv < 50) body += ` Your internet reached Cloudflare at ${fmtM(cf)} but the media server at only ${fmtM(srv)}, so the slowdown is on the route to the server rather than your own line.`;
+      else if (srv < 25) body += ` Cloudflare's server was about as slow (${fmtM(cf)}), so your own internet connection is the limit.`;
+    }
+    return { cls, head, body };
+  }
+  function chart(R) {
+    const W = 680, H = 230, L = 44, Rp = 10, T = 12, B = 30;
+    const s = (R.srv && R.srv.per) || [], c = (R.cf && R.cf.per) || [];
+    const n = s.length + (c.length ? c.length + 2 : 0);
+    const maxV = Math.max(5, ...s, ...c) * 1.12;
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find(x => maxV / x <= 5) || 2000;
+    const X = (i) => L + (W - L - Rp) * (n > 1 ? i / (n - 1) : 0), Y = (v) => T + (H - T - B) * (1 - v / maxV);
+    let g = '';
+    for (let v = 0; v <= maxV; v += step) g += `<line x1="${L}" x2="${W - Rp}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    let lastY = 1e9;
+    [[4, '720p'], [10, '1080p'], [40, '4K']].forEach(([v, t]) => { if (v < maxV && v >= maxV * 0.05 && lastY - Y(v) >= 14) { lastY = Y(v); g += `<line x1="${L}" x2="${W - Rp}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--muted)" stroke-dasharray="3 4" opacity=".6"/><text x="${W - Rp - 2}" y="${Y(v) - 4}" text-anchor="end">${t} needs ~${v}</text>`; } });
+    const dot = (arr, off, col) => arr.length === 1 ? `<circle cx="${X(off)}" cy="${Y(arr[0])}" r="4" fill="${col}"/>` : '';
+    const line = (arr, off, col) => arr.length > 1 ? `<polyline fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" points="${arr.map((v, i) => X(i + off).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>` : '';
+    const area = (arr, off, col) => arr.length > 1 ? `<polygon fill="${col}" opacity=".12" points="${X(off)},${Y(0)} ${arr.map((v, i) => X(i + off).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')} ${X(off + arr.length - 1)},${Y(0)}"/>` : '';
+    g += area(s, 0, 'var(--accent)') + line(s, 0, 'var(--accent)') + area(c, s.length + 2, 'var(--cf)') + line(c, s.length + 2, 'var(--cf)') + dot(s, 0, 'var(--accent)') + dot(c, s.length + 2, 'var(--cf)');
+    g += `<text x="${L}" y="${H - 8}">0 s</text><text x="${X(Math.max(s.length - 1, 0))}" y="${H - 8}" text-anchor="end">${s.length} s</text><text x="6" y="${T + 4}">Mbps</text>`;
+    $('chart').innerHTML = g;
+  }
+  function tile(k, v, n) { return `<div class="tile"><span class="k">${k}</span><span class="v">${v}</span>${n ? `<span class="n">${n}</span>` : ''}</div>`; }
+  function show(R, viewing) {
+    const a = analyse(R), vt = verdictText(R, a);
+    $('verdict').className = 'verdict ' + vt.cls;
+    $('verdict').innerHTML = `<strong>${vt.head}</strong><span>${vt.body}</span>`;
+    chart(R);
+    $('tiles').innerHTML = [
+      tile('Media server', fmtM(R.srv && R.srv.mbps), `slowest 10%: ${fmtM(a.low)}`),
+      tile('Cloudflare', fmtM(R.cf && R.cf.mbps), 'your general internet speed'),
+      tile('Response time', (R.pSrv && R.pSrv.med != null ? R.pSrv.med + ' ms' : '—'), `Cloudflare ${R.pCf && R.pCf.med != null ? R.pCf.med + ' ms' : '—'}${R.pMed && R.pMed.med != null ? ' · player ' + R.pMed.med + ' ms' : ''}`),
+      tile('Longest freeze', (R.srv && R.srv.gap != null ? R.srv.gap + ' s' : '—'), 'during the download'),
+      tile('Upload', fmtM(R.up), ''),
+      tile('Route', R.colo ? 'Cloudflare ' + R.colo : '—', `${R.loc || ''}${R.http ? ' · ' + R.http : ''}`),
+    ].join('');
+    $('results').hidden = false;
+    if (!viewing) {
+      const enc = btoa(unescape(encodeURIComponent(JSON.stringify(R)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const url = location.origin + location.pathname + '#t=' + encodeURIComponent(HOST) + (MEDIA ? '&m=' + encodeURIComponent(MEDIA) : '') + '&r=' + enc;
+      $('shareUrl').value = url; $('share').hidden = false;
+    }
+  }
+
+  // ---------- boot ----------
+  $('copy').addEventListener('click', async () => {
+    const t = $('shareUrl'); try { await navigator.clipboard.writeText(t.value); $('copied').textContent = 'Copied. Paste it into a text message.'; }
+    catch (e) { t.focus(); t.select(); $('copied').textContent = 'Press and hold (or Ctrl+C) to copy the selected link.'; }
+  });
+  $('go').addEventListener('click', run);
+  if (params.r) {
+    try {
+      const R = JSON.parse(decodeURIComponent(escape(atob(params.r.replace(/-/g, '+').replace(/_/g, '/')))));
+      const when = new Date(R.at);
+      $('viewing').hidden = false;
+      $('viewing').innerHTML = `<strong>Results from ${R.who ? R.who.replace(/[<>&"]/g, '') : 'someone'}</strong><br><span class="note">${when.toLocaleString()} · ${(R.br || '').replace(/[<>&"]/g, '')}</span>`;
+      $('lede').textContent = 'These are saved results. Run your own test below to compare.';
+      show(R, true);
+    } catch (e) { $('viewing').hidden = false; $('viewing').textContent = 'This results link is damaged. Ask for it to be sent again.'; }
+  }
+  if (!HOST) { $('go').disabled = true; $('lede').textContent = 'This link is missing the server address. Ask for the full link again.'; }
+})();
+</script>
+</body>
+</html>
